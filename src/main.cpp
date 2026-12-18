@@ -29,6 +29,7 @@
 #include <QMessageBox>
 #include <QSslSocket>
 #include <QStringList>
+#include <QVersionNumber>
 #ifdef Q_OS_WIN
 #    include <shobjidl_core.h>
 #endif
@@ -38,8 +39,47 @@
 
 using namespace chatterino;
 
+namespace {
+
+/// Mutter raises a fatal protocol error if a window is reopened with the same
+/// window role (see QTBUG-151374). Qt versions with the fix disable session
+/// management on GNOME, so we do the same for the affected versions.
+///
+/// This must be called before the QApplication is created.
+void disableBrokenWaylandSessionManagement()
+{
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+    const auto qtVersion = QVersionNumber::fromString(qVersion());
+    if (qtVersion < QVersionNumber(6, 12, 0) ||
+        qtVersion >= QVersionNumber(6, 12, 2))
+    {
+        return;
+    }
+
+    if (qEnvironmentVariableIsSet("QT_WAYLAND_ENABLE_XDG_SESSION_MANAGER") ||
+        !qEnvironmentVariable("XDG_CURRENT_DESKTOP")
+             .split(u':')
+             .contains(u"GNOME"))
+    {
+        return;
+    }
+
+    auto disabled = qgetenv("QT_WAYLAND_DISABLED_INTERFACES");
+    if (!disabled.isEmpty())
+    {
+        disabled += ',';
+    }
+    disabled += "xdg_session_manager_v1";
+    qputenv("QT_WAYLAND_DISABLED_INTERFACES", disabled);
+#endif
+}
+
+}  // namespace
+
 int main(int argc, char **argv)
 {
+    disableBrokenWaylandSessionManagement();
+
     QApplication a(argc, argv);
 
     QCoreApplication::setApplicationName("chatterino");
